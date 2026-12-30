@@ -139,6 +139,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let toast = st.toast.as_ref().filter(|_| i == Island::Pill && st.pill(ctx.monitor) == Pill::Toast);
         s.alt = toast.and_then(|t| super::note::about(st, &t.note, t.to == To::Flash)).unwrap_or(Act::Open(What::Menu(Menu::Bar)));
         s.detail = detail(st, i, ctx.monitor);
+        s.ground = i == Island::Pill && st.pill(ctx.monitor) == Pill::Media;
         s.take = match st.pill(ctx.monitor) {
             Pill::Shot if i == Island::Pill => st.shot.map(|s| s.id),
             Pill::Toast if i == Island::Pill => offered(st),
@@ -1177,6 +1178,13 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+/// Whether the pill of that screen shows the keys of the music.
+pub fn keyed(st: &State, monitor: isize) -> bool {
+    st.cfg.pill.keys && st.keys.is_some_and(|k| k.monitor == monitor) && st.pill(monitor) == Pill::Media
+}
+
+/// How large their signs are.
+pub const KEY_SIGN: f32 = 15.0;
 /// How wide a key of the music is, and what is before the title.
 const KEY: f32 = 30.0;
 const COVER: f32 = 48.0;
@@ -1333,11 +1341,11 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             for (can, glyph, label, cmd) in all {
                 f.add(step, |ui, r| {
                     let r = r.center(30.0, 30.0);
+                    ui.out.keys.push((r, glyph, if can { c.dim } else { c.faint }));
                     if can {
-                        ui.icon_button(r, glyph, label, Act::Media(cmd));
+                        ui.spot(r, label, r.h / 2.0, Act::Media(cmd)).tip = Some(label.into());
                     } else {
                         // It keeps its place, so that the others keep theirs.
-                        ui.p.icon(glyph, r, 15.0, c.faint);
                         ui.spot(r, label, 0.0, Act::None).glow = None;
                     }
                 });

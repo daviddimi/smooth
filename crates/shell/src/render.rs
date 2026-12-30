@@ -718,6 +718,9 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                         let mut ui = Ui::new(p, &st, ctx);
                         views::draw(&mut ui, &what);
                         out = ui.done();
+                        for (r, glyph, c) in &out.keys {
+                            p.icon(*glyph, *r, views::bar::KEY_SIGN, *c);
+                        }
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
@@ -812,6 +815,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
+        }
+        for (r, glyph, c) in &out.keys {
+            p.icon(*glyph, *r, views::bar::KEY_SIGN, *c);
         }
         for (r, t, s) in out.marquee.iter().chain(&out.verse) {
             p.mirror(st.rtl);
