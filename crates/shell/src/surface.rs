@@ -108,6 +108,8 @@ struct Body {
     scroll: f32,
     /// What was brought into the middle last.
     centre: Option<Rect>,
+    /// The line of the song that is lit up in it.
+    sung: Option<usize>,
     /// A finger has pushed it: when, from where, how fast, and how it comes to rest.
     pushed: Option<(Instant, f32, f32, Spring)>,
     /// Whose list it is, if it is the list of a day.
@@ -159,6 +161,7 @@ impl Body {
             total,
             scroll: 0.0,
             centre: None,
+            sung: None,
             pushed: None,
             day,
             rtl: cx.st.rtl,
@@ -567,7 +570,24 @@ impl Page {
                 b
             }
         };
+        // The light goes softly from one line of a song to the next, while the list moves on.
+        let sung = views::sung(cx.st, w);
+        let time = cx.motion.verse().1;
+        let soft = b.sung != sung && !b.strips.is_empty() && !time.is_zero();
+        b.sung = sung;
+        if soft {
+            let after = time.mul_f32(0.3);
+            for l in std::mem::take(&mut b.strips).into_values() {
+                fade(&l.visual, None, 0.0, time, after)?;
+                self.gone.push((b.scroller.clone(), l.visual.cast()?, Instant::now() + after + time));
+            }
+        }
         b.paint(cx, w, true)?;
+        if soft {
+            for l in b.strips.values() {
+                fade(&l.visual, Some(0.0), 1.0, time, Duration::ZERO)?;
+            }
+        }
         b.middle(cx, w)?;
         Ok(Some(b))
     }
@@ -1425,6 +1445,41 @@ mod tests {
         assert!(!hover_neighbors(a, c));
         assert!(!hover_neighbors(a, b.offset(0.0, 2.0)));
         assert!(!hover_neighbors(a, rect(b.x, b.y, a.w + 2.0, b.h)));
+    }
+    #[test]
+    fn the_light_goes_softly_from_line_to_line_of_a_song() {
+        use crate::ui::tests::{screen, state, Easel};
+        let easel = Easel::new();
+        let (gfx, lens) = (&easel.gfx, Lens::new(&easel.gfx).unwrap());
+        let mut st = state();
+        st.track = Some(crate::state::tests::track("player", true));
+        st.track.as_mut().unwrap().playing = false;
+        st.cfg.pill.lyrics = true;
+        st.tab = crate::state::Tab::Lyrics;
+        st.lyrics = Some((0..20).map(|i| smooth_core::lyrics::Line { at: i as f64 * 10.0, text: format!("Line {i}") }).collect());
+        let (w, h) = views::home::player_size(&st);
+        let glass = Glass::new(gfx, (w, h)).unwrap();
+        let still = Motion { reduced: true, ..Default::default() };
+        let mut page = None;
+        let mut paint = |st: &State, motion: Motion| {
+            let cx = Cx { gfx, st, motion, ctx: screen(1080.0), scale: 1.0, lens: &lens };
+            let page = page.get_or_insert_with(|| Page::new(&cx, &glass).unwrap());
+            page.paint(&cx, &glass, &What::Player, rect(0.0, 0.0, w, h), false).unwrap();
+            let b = page.body.as_ref().unwrap();
+            (page.gone.len(), b.sung, b.scroll)
+        };
+        let at = |st: &mut State, s: f64| st.track.as_mut().unwrap().position = s;
+        at(&mut st, 51.0);
+        let first = paint(&st, Motion::default());
+        assert_eq!((first.0, first.1), (0, Some(5)), "what has just come has nothing to give way");
+        assert!(first.2 > 0.0, "it begins with the line that is sung");
+        at(&mut st, 55.0);
+        assert_eq!(paint(&st, Motion::default()), first, "the same line");
+        at(&mut st, 61.0);
+        let next = paint(&st, Motion::default());
+        assert!(next.0 == 1 && next.1 == Some(6) && next.2 > first.2, "{next:?}");
+        at(&mut st, 71.0);
+        assert_eq!(paint(&st, still).0, 1, "without motion it is simply replaced");
     }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
